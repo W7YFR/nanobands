@@ -20,7 +20,6 @@ them.
 ### Development
 
 - The dev server writes each visit count to the console and sends none.
-- A browser test loads the page with its CSP and reads a photo under it.
 
 ## v1.23.1 — 2026-11-22
 
