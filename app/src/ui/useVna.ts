@@ -20,6 +20,7 @@ import type { Fine } from "@/fine";
 import { commandMs } from "@/shell";
 import { loadSlots, readSlots as readAll, slotLabel, slotOf, storeSlots, type Slot } from "@/slots";
 import { connectPort, serialApi, type SerialLike } from "@/vna-serial";
+import { usage } from "@/usage";
 
 /** One pass: the whole range's scan if it had one, each fine band's scan,
  *  and the fine bands kept after it. */
@@ -127,6 +128,10 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
     });
   }, []);
 
+  // A browser with no Web Serial counts once.
+  const noSerial = typeof serial === "string";
+  useEffect(() => { if (noSerial) usage.noWebSerial(); }, [noSerial]);
+
   const stopLive = (): void => { liveOn.current = false; setLiveState(false); };
 
   const disconnect = useCallback(async (): Promise<void> => {
@@ -146,6 +151,7 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
   const fail = useCallback((e: unknown): void => {
     console.error("[NanoVNA]", e);
     stopLive();
+    if (dev.current && e instanceof VnaError && e.closed) usage.vnaUnplugged();
     const closed = !(e instanceof VnaError) || e.closed;
     setNote(e instanceof VnaError && e.closed ? GONE : e instanceof Error ? e.message : String(e));
     if (closed) void disconnect();
@@ -191,6 +197,7 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
       // Unplugged or turned off: the panel says so at once, with no command running.
       void link.gone?.then(() => {
         if (dev.current !== d) return;
+        usage.vnaUnplugged();
         setNote(GONE);
         void disconnect();
       });
@@ -198,8 +205,11 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
       setDevice(d);
       setRange(r);
       setNote("");
+      usage.vnaConnected();
       await sweepOnce();
     } catch (e) {
+      // A failure before the NanoVNA connected. One after it is the device's.
+      if (!dev.current) usage.vnaFailed();
       fail(e);
     } finally {
       setConnecting(false);
@@ -240,6 +250,7 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
     if (liveOn.current) return;
     liveOn.current = true;
     setLiveState(true);
+    usage.liveStarted();
     void (async () => {
       try {
         while (liveOn.current && dev.current) {
@@ -265,6 +276,7 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
       const r = await d.recall(slot);
       if (!r) { setNote(`Slot ${slot} is empty. The NanoVNA kept its calibration.`); return; }
       setNote("");
+      usage.slotRecalled();
       setSlot(slot);
       setCal(await d.cal());
       rng.current = r;
@@ -306,6 +318,7 @@ export function useVna(onSweep: (pass: Pass, info: DeviceInfo, range: Range, slo
     try {
       const got = await readAll(d, d.info.slots, (i) => setWaiting(`Reading the slots · ${i + 1} of ${d.info.slots}`));
       if (dev.current !== d) return;
+      usage.slotsRead();
       storeSlots(d.info, got.slots);
       setSlots(got.slots);
       setNote(got.restored ? "" : `The calibration you had before Read wasn't in any slot. The NanoVNA is now using slot ${got.at}.`);

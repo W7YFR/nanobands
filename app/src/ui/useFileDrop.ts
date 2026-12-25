@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usage } from "@/usage";
 
 export function useFileDrop(onFile: (file: File) => void): boolean {
   const [over, setOver] = useState(false);
@@ -38,12 +39,16 @@ export function useFileDrop(onFile: (file: File) => void): boolean {
       depth = 0;
       setOver(false);
       const f = e.dataTransfer?.files[0];
-      if (f) sink.current(f);
+      if (!f) return;
+      usage.fileCame("drop");
+      sink.current(f);
     };
     const paste = (e: ClipboardEvent): void => {
       const it = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith("image/"));
       const f = it?.getAsFile();
-      if (f) sink.current(f);
+      if (!f) return;
+      usage.fileCame("paste");
+      sink.current(f);
     };
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragover", overPage);

@@ -12,6 +12,7 @@ import { MAX_KEPT, keptNumber, type Doc, type FineSpan, type FreqCheck, type Fie
 import { Confirm } from "./Confirm";
 import { Help } from "./Help";
 import { ShellWindow, type ShellEntry } from "./ShellWindow";
+import { usage } from "@/usage";
 import type { Vna } from "./useVna";
 
 export type Mode = "idle" | "pen" | "ref";
@@ -26,7 +27,7 @@ function useShell(vna: Vna): { show(): void; window: React.ReactNode } {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<ShellEntry[]>([]);
   const history = useRef<string[]>([]);
-  const show = (): void => { vna.setLive(false); setOpen(true); };
+  const show = (): void => { vna.setLive(false); usage.shellOpened(); setOpen(true); };
   const close = useCallback((): void => { setOpen(false); void vna.reread(); }, [vna]);
   return { show, window: open && <ShellWindow vna={vna} entries={entries} onEntries={setEntries} history={history.current} onClose={close} /> };
 }

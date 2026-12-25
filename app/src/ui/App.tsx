@@ -24,6 +24,7 @@ import { isTouchstone, parseS11, parseTouchstone } from "@/touchstone";
 import { sweepSet, type SweepSet } from "@/sweep-set";
 import { traceBest } from "@/trace";
 import { toTouchstone, type DeviceInfo, type Scan } from "@/vna";
+import { usage, type OpenFailure, type PhotoResult } from "@/usage";
 import { AnalyzeCard, CalibrateCard, ExportCard, LoadCard, TraceCard, type ExportPick, type FineChoice, type Keeper, type Mode } from "./Cards";
 import { unzip, zip } from "@/zip";
 import { AskNumber } from "./AskNumber";
@@ -33,6 +34,7 @@ import { Confirm } from "./Confirm";
 import { drawChart } from "./draw-chart";
 import { drawSmith, type Zoom } from "./draw-smith";
 import { Disclaimer } from "./Disclaimer";
+import { DocLink } from "./DocLink";
 import { drawPhoto } from "./draw-photo";
 import { Flight } from "./Flight";
 import { Footer } from "./Footer";
@@ -57,16 +59,17 @@ const PREFS_KEY = "swrfit";
 const CLS_KEY = "nanobands-license";
 const CLASSES: readonly string[] = ["E", "A", "G", "T"];
 
-/** A file that did not open, as the dialog says it. */
-/** A file that did not open. `keep`: it was to be a kept sweep, so the dialog offers another for that. */
-interface Problem { title: string; text: string; keep?: boolean }
-const NO_S11: Problem = { title: "Couldn't find S11 data in that file.", text: "NanoBands reads the S11 sweep from a Touchstone .s1p or .s2p file." };
-const NO_IMAGE: Problem = { title: "Couldn't read that image.", text: "The file is damaged, or in a format this browser can't open." };
-/** Only Safari opens a HEIC photo. */
-const NO_SET = (why: string): Problem => ({ title: "Couldn't find the sweeps in that .zip.", text: `${why} NanoBands opens the All (.zip) that Export saves.` });
-const NO_ZIP: Problem = { title: "Couldn't read that .zip.", text: "The file is damaged, or not a .zip." };
+/** A file that did not open, as the dialog says it. `keep`: it was to be a
+ *  kept sweep, so the dialog offers another for that. `failed`: why, as a
+ *  visit count names it. A sweep on the chart already is no failure. */
+interface Problem { title: string; text: string; keep?: boolean; failed?: OpenFailure }
+const NO_S11: Problem = { title: "Couldn't find S11 data in that file.", text: "NanoBands reads the S11 sweep from a Touchstone .s1p or .s2p file.", failed: "no-s11" };
+const NO_IMAGE: Problem = { title: "Couldn't read that image.", text: "The file is damaged, or in a format this browser can't open.", failed: "image" };
+const NO_SET = (why: string): Problem => ({ title: "Couldn't find the sweeps in that .zip.", text: `${why} NanoBands opens the All (.zip) that Export saves.`, failed: "no-sweeps" });
+const NO_ZIP: Problem = { title: "Couldn't read that .zip.", text: "The file is damaged, or not a .zip.", failed: "zip" };
 const SAME = (which: string): Problem => ({ title: "That sweep is on the chart already.", text: `The readings in this file match ${which}.`, keep: true });
-const NO_HEIC: Problem = { title: "This browser can't open HEIC photos.", text: "Open the page in Safari or on the iPhone, or save the photo as a JPEG." };
+/** Only Safari opens a HEIC photo. */
+const NO_HEIC: Problem = { title: "This browser can't open HEIC photos.", text: "Open the page in Safari or on the iPhone, or save the photo as a JPEG.", failed: "heic" };
 
 
 function loadPrefs(): Prefs {
@@ -151,7 +154,12 @@ export function App(): React.ReactElement {
   /** The name of a photo being opened, while its grid and trace are worked out. */
   const [opening, setOpening] = useState<string | null>(null);
   /** A file that did not open, until the dialog closes. */
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, showProblem] = useState<Problem | null>(null);
+  /** Show the dialog for a file that did not open, and count why. */
+  const setProblem = useCallback((p: Problem | null): void => {
+    if (p?.failed) usage.openFailed(p.failed);
+    showProblem(p);
+  }, []);
   // Until the saved session is read back, show neither the landing nor the page.
   const [booting, setBooting] = useState(true);
   const store = useMemo(() => openStore(), []);
@@ -212,13 +220,15 @@ export function App(): React.ReactElement {
     }));
     setMode("idle");
     return true;
-  }, []);
+  }, [setProblem]);
 
   /** Read the sweep and the SWR scale off the photo. A newer photo makes the reading moot. */
   const readSweep = useCallback(async (photo: Photo, job: number, grid: GridResult | null): Promise<void> => {
     try {
       const { text, sweep: r, per, scale } = await readScreen(photo, grid);
       if (job !== ocrJob.current) return;
+      const result: PhotoResult = !r && !looksLikeScreen(text, grid?.horizontal ?? null) ? "not-screen" : !grid ? "no-grid" : r ? "read" : "no-sweep";
+      usage.photoRead(result);
       setDoc((was) => {
         if (was.photo !== photo) return was;
         const d = withScale(was, scale, per), scaleRead = d !== was ? { top: +d.fields.top, bot: +d.fields.bot } : undefined;
@@ -226,7 +236,9 @@ export function App(): React.ReactElement {
         return d.sweepTyped ? { ...d, ocr: { kind: "offer", start: r.start, stop: r.stop, raw: r.raw } } : withSweep(d, { ...r, scale: scaleRead });
       });
     } catch {
-      if (job === ocrJob.current) setDoc((d) => (d.photo === photo ? { ...d, ocr: { kind: "failed" } } : d));
+      if (job !== ocrJob.current) return;
+      usage.photoRead("failed");
+      setDoc((d) => (d.photo === photo ? { ...d, ocr: { kind: "failed" } } : d));
     }
   }, []);
 
@@ -259,13 +271,14 @@ export function App(): React.ReactElement {
     if (typeof set === "string") { setProblem(NO_SET(set)); return; }
     const { latest, kept } = set;
     if (!showTouchstone(latest.text, latest.name, "s1p", false)) return;
+    usage.fileOpened("zip");
     saveFile(new Blob([latest.text], { type: "text/plain" }), latest.name);
     const back = kept.flatMap((k): Kept[] => {
       const c = touchstoneCurve(k.text);
       return c ? [{ f: c.f, s: c.s, on: true, s1p: { text: k.text, name: k.name.replace(/-kept\d+(\.[^.]+)$/i, "$1") } }] : [];
     });
     setDoc((d) => ({ ...d, kept: back }));
-  }, [showTouchstone, saveFile]);
+  }, [showTouchstone, saveFile, setProblem]);
 
   const handleFile = useCallback((file: File): void => {
     const name = file.name || "pasted image";
@@ -273,7 +286,7 @@ export function App(): React.ReactElement {
     // A new file starts a new session: keep the file, forget what was done to
     // the last one, all but its kept sweeps. A file that does not open is not
     // kept, so a refresh brings back the last one.
-    if (isTouchstone(name)) { void file.text().then((t) => { if (showTouchstone(t, name, "s1p", false)) saveFile(file, name); }); return; }
+    if (isTouchstone(name)) { void file.text().then((t) => { if (showTouchstone(t, name, "s1p", false)) { usage.fileOpened("s1p"); saveFile(file, name); } }); return; }
     // Decode it first, so a photo the browser cannot open goes straight to
     // the dialog. Then the work holds the page for a moment: show the page
     // and a placeholder for the photo first, then do the work.
@@ -281,10 +294,11 @@ export function App(): React.ReactElement {
       .then(async (im) => {
         setOpening(name);
         await nextPaint();
+        usage.photoOpened();
         try { await openPhoto(im, name); saveFile(file, name); } finally { setOpening(null); }
       })
       .catch(async () => setProblem(await isHeif(file) ? NO_HEIC : NO_IMAGE));
-  }, [saveFile, showTouchstone, openPhoto, openZip]);
+  }, [saveFile, showTouchstone, openPhoto, openZip, setProblem]);
 
   const over = useFileDrop(handleFile);
 
@@ -326,7 +340,11 @@ export function App(): React.ReactElement {
   const touchstone = doc.source === "vna" || doc.source === "s1p";
   const keeper: Keeper | undefined = touchstone ? {
     kept: doc.kept, same: curve ? doc.kept.findIndex((k) => isKept([k], curve)) : -1, canKeep: !!curve && !isKept(doc.kept, curve),
-    onKeep: doc.source === "vna" ? () => { if (curve && !isKept(docRef.current.kept, curve)) setDoc((d) => ({ ...d, kept: keep(d.kept, curve, d.s1p) })); } : undefined,
+    onKeep: doc.source === "vna" ? () => {
+      if (!curve || isKept(docRef.current.kept, curve)) return;
+      usage.sweepKept();
+      setDoc((d) => ({ ...d, kept: keep(d.kept, curve, d.s1p) }));
+    } : undefined,
     onDrop: (i) => setDoc((d) => ({ ...d, kept: d.kept.filter((_, j) => j !== i) })),
     onClear: () => setDoc((d) => ({ ...d, kept: [] })),
   } : undefined;
@@ -347,7 +365,6 @@ export function App(): React.ReactElement {
   // A kept sweep measured against another reference impedance is drawn on the latest sweep's grid.
   const smith: SmithData | null = latestS11 && latestS11.f.length >= 2
     ? { latest: latestS11, kept: keptS11.map((k) => (k ? renormalize(k, latestS11.z0) : null)) } : null;
-  const isSmith = !!smith && prefs.chart === "smith" && !!an;
   /** How far the Smith chart is zoomed in, here so Chart (.png) saves it as it shows. */
   const [smithZoom, setSmithZoom] = useState<Zoom | null>(null);
   /** Add a Touchstone file as a kept sweep, unless its readings match the sweep or a kept one. */
@@ -358,6 +375,7 @@ export function App(): React.ReactElement {
       if (now && isKept([{ f: now.f, s: now.s, on: true }], c)) { setProblem(SAME("the latest sweep")); return; }
       const i = d.kept.findIndex((k) => isKept([k], c));
       if (i >= 0) { setProblem(SAME(`kept sweep ${keptNumber(d.kept, i)}`)); return; }
+      usage.keptFileAdded();
       setDoc((x) => ({ ...x, kept: keep(x.kept, c, { text, name: file.name }) }));
     });
   };
@@ -365,6 +383,7 @@ export function App(): React.ReactElement {
   /* ---------------- The saved session ---------------- */
 
   const clear = (): void => {
+    usage.cleared();
     ocrJob.current++; // a reading still in flight lands nowhere
     vna.setLive(false);
     setDoc(EMPTY_DOC);
@@ -396,6 +415,16 @@ export function App(): React.ReactElement {
     })();
     return () => { live = false; };
   }, [store, showTouchstone, openPhoto]);
+
+  /** What the page shows, for the visit counts. Each page counts once per load. */
+  const landing = !doc.source && !vna.device && !opening;
+  const isSmith = !!smith && prefs.chart === "smith" && !!an;
+  useEffect(() => {
+    if (booting) return;
+    if (landing) usage.page("landing");
+    else if (doc.source) usage.page(doc.source === "image" ? "photo" : doc.source === "s1p" ? "file" : "nanovna");
+    if (isSmith) usage.page("smith");
+  }, [booting, landing, doc.source, isSmith]);
 
   useEffect(() => {
     if (booting || !doc.source) return;
@@ -451,11 +480,13 @@ export function App(): React.ReactElement {
   };
 
   /** A corner drag ended: the new corners, and the trace again for them. */
-  const onCorners = (q: Quad): void =>
+  const onCorners = (q: Quad): void => {
+    usage.photoFixed("corners");
     setDoc((d) => {
       const n: Doc = { ...d, corners: q };
       return n.trace?.kind !== "photo" ? n : n.trace.auto && !n.trace.edited ? traced(n) : { ...n, retrace: true };
     });
+  };
 
   const penLast = useRef<[number, number] | null>(null);
   /** Each pen stroke: the trace before it, and the trace it left. */
@@ -466,6 +497,7 @@ export function App(): React.ReactElement {
     const d = docRef.current;
     if (!view || d.source !== "image") return;
     if (start) {
+      usage.photoFixed("pen");
       penLast.current = null;
       strokes.current.push({ before: d.trace, after: d.trace });
       setStrokeCount(strokes.current.length);
@@ -561,6 +593,7 @@ export function App(): React.ReactElement {
     c.width = photoScene.view.w;
     c.height = photoScene.view.h;
     drawPhoto(c.getContext("2d")!, 1 / kRef.current, { ...photoScene, dragCorner: -1 }, true);
+    usage.exported("photo", false);
     download("swr-overlay.png", c.toDataURL("image/png"));
   };
   const exportChart = (): void => {
@@ -569,6 +602,7 @@ export function App(): React.ReactElement {
       c.width = S * 2;
       c.height = S * 2;
       drawSmith(c.getContext("2d")!, S, S, 2, smithScene(smith, curve, showing, settings, doc.view ?? [an.fmin, an.fmax], doc.manual, null, null, doc.source === "image" ? null : prefs.readings, smithZoom));
+      usage.exported("smith", false);
       download("smith-chart.png", c.toDataURL("image/png"));
       return;
     }
@@ -579,14 +613,16 @@ export function App(): React.ReactElement {
     c.height = H * 2;
     drawChart(c.getContext("2d")!, W, H, 2, { settings, an, curve, range: an ? doc.view ?? [an.fmin, an.fmax] : null, manual: doc.manual, hoverF: null, drag: null, fine: doc.fine, readings: doc.source === "image" ? null : prefs.readings,
       kept: drawnKept(showing), dipPath: !!showing?.dipPath, hideCurve: !!showing && !showing.curveOn, curveName: showing?.curveName ?? "Latest" });
+    usage.exported("chart", false);
     download("swr-chart.png", c.toDataURL("image/png"));
   };
   /** The kept sweeps, newest first, with their numbers. */
   const keptByNumber = doc.kept.map((k, i) => ({ k, n: keptNumber(doc.kept, i) })).reverse();
   /** Save one file as it is, or several, or All, as a .zip. */
-  const save = (files: { name: string; text: string }[], zipName: string, pick: ExportPick): void => {
+  const save = (what: "csv" | "s1p", files: { name: string; text: string }[], zipName: string, pick: ExportPick): void => {
     const one = files.length === 1 && pick !== "all" ? files[0] : undefined;
     const enc = new TextEncoder();
+    if (files.length) usage.exported(what, !one);
     if (one) download(one.name, URL.createObjectURL(new Blob([one.text], { type: "text/plain" })));
     else if (files.length) download(zipName, URL.createObjectURL(zip(files.map((f) => ({ name: f.name, data: enc.encode(f.text) })))));
   };
@@ -599,21 +635,20 @@ export function App(): React.ReactElement {
   };
   const exportCsv = (pick: ExportPick): void => {
     if (!curve) return;
-    save([
+    save("csv", [
       ...(takes(pick, "latest") ? [{ name: "swr-trace.csv", text: csvOf(curve.f, curve.s) }] : []),
       ...keptByNumber.filter(({ n }) => takes(pick, n)).map(({ k, n }) => ({ name: `swr-trace-kept${n}.csv`, text: csvOf(k.f, k.s) })),
     ], "swr-traces.zip", pick);
   };
   const s1p = doc.s1p;
   const stem = (name: string): string => name.replace(/\.s1p$/i, "");
-  const exportS1p = s1p ? (pick: ExportPick): void => save([
+  const exportS1p = s1p ? (pick: ExportPick): void => save("s1p", [
     ...(takes(pick, "latest") ? [s1p] : []),
     ...keptByNumber.flatMap(({ k, n }) => (takes(pick, n) && k.s1p ? [{ name: `${stem(k.s1p.name)}-kept${n}.s1p`, text: k.s1p.text }] : [])),
   ], `${stem(s1p.name)}-sweeps.zip`, pick) : null;
 
   /* ---------------- Layout ---------------- */
 
-  const landing = !doc.source && !vna.device && !opening;
   let resNote = "";
   if (an && curve) {
     const res = ((an.fmax - an.fmin) / curve.N) * 1000;
@@ -638,12 +673,16 @@ export function App(): React.ReactElement {
   const onFine = (c: FineChoice): void => {
     const b = bandsInRange(0, 1e6).find((x) => x.name === c.band);
     if (an && b) setDoc((d) => ({ ...d, view: bandView(an, b) }));
-    if (c.fine) void vna.setFine(c.fine);
+    if (!c.fine) return;
+    usage.fine(false);
+    void vna.setFine(c.fine);
   };
   /** All bands: fine-sweep each band that can have one, and show the full sweep. */
   const onFineAll = (): void => {
+    const list = fineChoices.flatMap((c) => (c.fine ? [c.fine] : []));
     setDoc((d) => ({ ...d, view: null }));
-    void vna.fineAll(fineChoices.flatMap((c) => (c.fine ? [c.fine] : [])));
+    if (list.length) usage.fine(true);
+    void vna.fineAll(list);
   };
 
   /** The photo does not look like a NanoVNA screen, and the user has not said to use it anyway. */
@@ -661,7 +700,7 @@ export function App(): React.ReactElement {
         onChange={(e) => { const f = e.target.files?.[0]; if (f) addKept(f); e.target.value = ""; }} />
       {refAt !== null && (
         <AskNumber title="Frequency at this point" label="Frequency" unit="MHz" action="Add"
-          onAnswer={(f) => { setDoc((d) => withRefs(d, [...d.refs, { u: refAt, f }])); setRefAt(null); }}
+          onAnswer={(f) => { usage.photoFixed("reference"); setDoc((d) => withRefs(d, [...d.refs, { u: refAt, f }])); setRefAt(null); }}
           onCancel={() => setRefAt(null)} />
       )}
       {foreign && (
@@ -680,9 +719,9 @@ export function App(): React.ReactElement {
       )}
       {askTerms && (
         <Confirm title="Agree to the terms?" action="I agree"
-          onConfirm={() => { agree(APP_VERSION); setTermsOk(true); setAskTerms(false); }}
+          onConfirm={() => { agree(APP_VERSION); usage.termsAgreed(); setTermsOk(true); setAskTerms(false); }}
           onCancel={() => setAskTerms(false)}>
-          <p>To close this warning, agree to the NanoBands <a href="terms.html" target="_blank" rel="noreferrer">terms of use</a>. You check each result before you transmit, at your own risk.</p>
+          <p>To close this warning, agree to the NanoBands <DocLink doc="terms.html">terms of use</DocLink>. You check each result before you transmit, at your own risk.</p>
         </Confirm>
       )}
       {waiting && <Busy text={waiting} detail={vna.progress && !vna.live ? `${vna.progress.band ?? "Full"} · ${vna.progress.at} of ${vna.progress.of}` : null} />}

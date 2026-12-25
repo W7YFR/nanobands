@@ -5,6 +5,7 @@
  * the warning.
  */
 
+import { DocLink } from "./DocLink";
 import type { Doc } from "./model";
 
 export function Disclaimer({ source, id, onClose }: { source: NonNullable<Doc["source"]>; id?: string; onClose?(): void }): React.ReactElement {
@@ -18,7 +19,7 @@ export function Disclaimer({ source, id, onClose }: { source: NonNullable<Doc["s
         }</span>
         <span className="line"><b>Transmit at your own risk!</b> NanoBands and its author are not responsible for damages to your system.</span>
       </p>
-      <a className="terms" href="terms.html">Terms</a>
+      <DocLink doc="terms.html" className="terms">Terms</DocLink>
       {onClose && (
         <button type="button" className="close" id="termsClose" aria-label="Close" onClick={onClose}>
           <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 1L7 7M7 1L1 7" /></svg>

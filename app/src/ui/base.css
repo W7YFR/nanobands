@@ -596,6 +596,25 @@ html.shell-open{overflow:hidden}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .modal-field{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .modal-field input{flex:1;width:auto}
+/* Terms and Privacy, read in a dialog (DocLink.tsx). A native <dialog> that
+   fills the window and draws as .modal-back does, with the page in a taller,
+   wider .modal. The text scrolls, the heading stays. The scrollbar's room,
+   --doc-sb, comes out of the text's right padding, so its left and right
+   margins match with a scrollbar or without. */
+dialog.docback{width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;color:inherit}
+dialog.docback::backdrop{background:transparent}
+.modal.docpage{max-width:680px;max-height:calc(100dvh - 32px);display:flex;flex-direction:column;padding:0}
+.docpage .dochead{display:flex;align-items:center;gap:12px;padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+.docpage .dochead h2{margin:0;flex:1;font-size:16px}
+.docpage .close{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border-radius:50%;background:none;border:1px solid var(--line);color:var(--muted)}
+.docpage .close svg{display:block;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.docpage .close:hover,.docpage .close:focus-visible{color:var(--accent);border-color:var(--accent);outline:none}
+.docpage .prose{flex:1;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:12px max(0px, calc(18px - var(--doc-sb, 0px))) 16px 18px;font-size:13px;line-height:1.5}
+.docpage .prose > h2{display:none}
+.docpage .prose .dated{margin:0 0 12px;font-size:12px;color:var(--faint)}
+.docpage .prose h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:20px 0 6px;font-weight:600}
+.docpage .prose p{margin:0 0 10px;color:var(--text)}
+.docpage .prose a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 
 /* The veil while the page waits. It fades in late, so quick work does not flash it. */
 .busy-back{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:16px;cursor:progress;animation:busyIn .2s ease-out .25s backwards}

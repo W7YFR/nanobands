@@ -4,6 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
+<!-- A strict policy. The page may make one kind of request off this site: a
+     visit count to GoatCounter, which names a page or an event and nothing
+     else (count.ts). `connect-src` names that one address and no other. A
+     photo, a sweep and your settings have no way off the machine, and that is
+     enforced, not only true.
+
+     Each entry is there for a reason:
+
+       connect-src 'self'    the Terms and Privacy pages, read into a dialog
+                             (ui/DocLink.tsx). This site's own files only.
+       connect-src https://w7yfr.goatcounter.com/count
+                             the visit counts (count.ts). sendBeacon is
+                             governed by connect-src.
+       worker-src 'self'     the text-recognition worker (ocr.ts). It starts
+                             from its own file on this site, not from a blob
+                             URL. Its WebAssembly and its English data load
+                             inside the worker, from this site.
+       style-src 'unsafe-inline'
+                             React writes `style={{...}}` as an inline style
+                             attribute, which `style-src-attr` governs.
+       img-src ... blob:     a photo is decoded from a blob URL (ui/model.ts).
+       img-src ... data:     the select-menu chevron in base.css is a data: SVG.
+
+     Web Serial is no request, and no CSP governs it. `frame-ancestors` is
+     absent on purpose: it is ignored in a meta policy and has to arrive as a
+     real header, which GitHub Pages cannot send. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://w7yfr.goatcounter.com/count; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'">
+<!-- No page address goes with a request or a link off this site. -->
+<meta name="referrer" content="no-referrer">
 <title>NanoBands</title>
 <meta name="description" content="NanoBands: read a NanoVNA SWR sweep against the US band plan. Drop in a photo of the screen or an .s1p file and see which band segments your antenna is ready for.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
