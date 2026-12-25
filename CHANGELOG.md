@@ -7,6 +7,8 @@ them.
 
 ## Unreleased
 
+## v1.24.0 — 2026-12-25
+
 ### Added
 
 - The site counts visits with GoatCounter, with no cookies. A count names a page or an event, such as a photo read, and never includes a photo, a sweep or a file name.
