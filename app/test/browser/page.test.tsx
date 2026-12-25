@@ -203,14 +203,21 @@ describe("the page", () => {
     expect($("#year").textContent).toBe(String(new Date().getFullYear()));
   });
 
-  it("links to the terms from its footer, and the page is served beside it", async () => {
+  it("links to the terms and the privacy page from its footer, and each page is served beside it", async () => {
     expect($<HTMLAnchorElement>("#termsLink").getAttribute("href")).toBe("terms.html");
-    const r = await fetch("/terms.html");
-    expect(r.ok).toBe(true);
-    const html = await r.text();
+    expect($<HTMLAnchorElement>("#privacyLink").getAttribute("href")).toBe("privacy.html");
+    const terms = await fetch("/terms.html");
+    expect(terms.ok).toBe(true);
+    const html = await terms.text();
     expect(html).toContain("<title>Terms · NanoBands</title>");
     expect(html).toContain("You use it at your own risk.");
-    expect(html).toContain("never leave your machine");
+    expect(html).toContain('<a href="privacy.html">privacy page</a>');
+    const privacy = await fetch("/privacy.html");
+    expect(privacy.ok).toBe(true);
+    const text = await privacy.text();
+    expect(text).toContain("<title>Privacy · NanoBands</title>");
+    expect(text).toContain("never leave your machine");
+    expect(text).toContain("GoatCounter");
   });
 
   it("starts on the landing, with no Clear and no page", () => {

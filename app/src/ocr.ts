@@ -45,6 +45,8 @@ export async function recognize(canvas: HTMLCanvasElement, parts: readonly Part[
   const { createWorker, PSM } = await import("tesseract.js");
   const worker = await createWorker("eng", undefined, {
     workerPath: `${FILES}worker.min.js`,
+    // From its own file, so the page's CSP needs no blob: workers (index.html).
+    workerBlobURL: false,
     corePath: FILES,
     langPath: FILES,
   });

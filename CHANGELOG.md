@@ -7,6 +7,21 @@ them.
 
 ## Unreleased
 
+### Added
+
+- The site counts visits with GoatCounter, with no cookies. A count names a page or an event, such as a photo read, and never includes a photo, a sweep or a file name.
+- **Privacy**, at the bottom of the page, says what NanoBands keeps and what it sends. The terms link to it.
+
+### Changed
+
+- **Terms** and **Privacy** open over the page you are on. A new tab still opens each as a page.
+- The page can send nothing anywhere but the visit counter.
+
+### Development
+
+- The dev server writes each visit count to the console and sends none.
+- A browser test loads the page with its CSP and reads a photo under it.
+
 ## v1.23.1 — 2026-11-22
 
 ### Changed

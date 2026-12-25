@@ -9,7 +9,10 @@ for your license class. The answer is a table: which segments of which bands
 your antenna is ready for, and which ones it is not.
 
 Everything runs in the browser. No account, no upload, no server: the photo
-never leaves the machine it was opened on.
+never leaves the machine it was opened on. The site counts visits with
+GoatCounter, with no cookies. A count names a page or an event, never a photo
+or a sweep. The [privacy page](https://www.w7yfr.com/nanobands/privacy.html)
+says what goes out.
 
 Live at [w7yfr.com/nanobands](https://www.w7yfr.com/nanobands/).
 

@@ -23,6 +23,36 @@ function devIcon(): Plugin {
   };
 }
 
+/* The dev server's own socket, through the page's CSP.
+ *
+ * index.html lets the page connect only to this site and the visit counter.
+ * The dev server's hot updates come over a WebSocket, which that policy
+ * blocks: the page loads and works, but an edit shows only after a reload by
+ * hand. On the dev server only, this adds ws: and wss: to connect-src. The
+ * build keeps the policy as written.
+ *
+ * It finds the tag first and the directive inside it second. The comment
+ * above the tag quotes the directive, so a pattern over the whole page could
+ * rewrite the comment and swallow the tag into it. */
+function devCsp(): Plugin {
+  const OPEN = "connect-src 'self' ws: wss:";
+  const META = /<meta[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i;
+  return {
+    name: "dev-csp",
+    apply: "serve",
+    transformIndexHtml(html) {
+      const tag = html.match(META)?.[0];
+      // A page with no policy, as the test runner serves, has nothing to loosen.
+      if (!tag) return html;
+      if (!/connect-src 'self'/.test(tag)) {
+        console.warn("[dev-csp] no connect-src 'self' in the page policy: hot updates may be blocked");
+        return html;
+      }
+      return html.replace(tag, tag.replace("connect-src 'self'", OPEN));
+    },
+  };
+}
+
 /* Tesseract.js loads its worker, its WebAssembly core and its English data at
    run time, by URL. This serves them from node_modules on the dev server and
    writes them into the build, under tesseract/<version>/, so the page never
@@ -75,7 +105,7 @@ function tesseractFiles(): Plugin {
    and needs `npx playwright install chromium` once. */
 export default defineConfig({
   root: "app",
-  plugins: [react(), devIcon(), tesseractFiles()],
+  plugins: [react(), devCsp(), devIcon(), tesseractFiles()],
   // Relative, so the build works at the domain root or under /nanobands/.
   base: "./",
   server: {
